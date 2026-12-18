@@ -928,6 +928,29 @@
         .mn-mov b { font-weight: 700; font-variant-numeric: tabular-nums; color: #94a3b8; }
         .mn-mov b.mas { color: #34d399; } .mn-mov b.menos { color: #fca5a5; }
         .mn-fila { display: flex; gap: 4px; align-items: center; }
+        .mn-rapidos { display: flex; gap: 4px; }
+        .mn-rapidos .mn-btn { flex: 1; padding: 0 4px; }
+        .mn-sub { font-size: 0.72rem; color: #cbd5e1; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mn-movs-cab { font-size: 0.62rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.1em; margin-top: 2px; }
+        .mn-recientes { flex: 1; min-height: 0; overflow-y: auto; margin-top: 6px; scrollbar-width: thin; }
+        .mn-recientes .mn-movs-cab { margin: 0 0 4px; }
+        /* Lo que solo cabe con la ventana alta (más alta que ancha, como un hueco vertical del TPV) */
+        .mn-solo-alto, .mn-solo-alto-i { display: none !important; }
+        @media (min-height: 330px) {
+            .mn-solo-alto { display: block !important; }
+            .mn-solo-alto-i { display: inline !important; }
+            .mn-solo-bajo { display: none !important; }
+            .mn-rapidos.mn-solo-alto, .mn-fila.mn-solo-alto { display: flex !important; }
+            .mn-card { gap: 6px; padding: 8px 10px; }
+            .mn-nombre { font-size: 1rem; }
+            .mn-saldo { font-size: 1.5rem; }
+            .mn-card > .mn-movs { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent; border-top: none; padding-top: 0; }
+            .mn-card > .mn-movs:not(.mn-solo-alto) { display: flex; }
+            .mn-card > .mn-movs.mn-solo-alto { display: flex !important; }
+            .mn-mov { font-size: 0.74rem; line-height: 1.1rem; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+            .mn-mov span:first-child { width: 3rem; }
+            #mnFicha > .mn-vacio-grande { flex: 0 0 auto; padding: 14px 6px; }
+        }
         .mn-fila input { flex: 1; width: 0; }
         .mn-prev { font-size: 0.7rem; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 0.875rem; min-height: 0.875rem; }
         .mn-prev b { color: white; } .mn-prev .neg { color: #fca5a5; }
@@ -1363,6 +1386,12 @@
         document.getElementById('stTotal').textContent = euros(total);
         document.getElementById('modoLigaInfo').textContent = `${jugadores.length} jugadores · ${euros(total)}`;
         pintarLista();
+        miniRefrescarVacio();
+    }
+
+    // Si la mini está vacía, pone al día su lista de "usados hace poco"
+    function miniRefrescarVacio() {
+        if (mini && !miniSel && mnEl('mnFicha')) mnEl('mnFicha').innerHTML = miniVacio();
     }
 
     function pintarLista() {
@@ -2103,6 +2132,7 @@
         document.getElementById('modoTarInfo').textContent = `${conSaldo.length} con saldo · ${euros(pendiente)}`;
         document.getElementById('tarVendido').textContent = euros(tarjetas.reduce((s, t) => s + t.cargado, 0));
         pintarListaTarjetas();
+        miniRefrescarVacio();
     }
 
     function pintarListaTarjetas() {
@@ -3250,7 +3280,7 @@
                 <button class="mn-btn" type="button" data-acc="letra-mas" title="Más grande">A+</button>
                 <button class="mn-btn" type="button" data-acc="letra-normal" title="Tamaño normal">Normal</button>
             </div>            <div class="mn-sug" id="mnSug"></div>
-            <div id="mnFicha">${MINI_VACIO}</div>
+            <div id="mnFicha">${miniVacio()}</div>
             <div class="mn-estado" id="mnEstado"></div>`;
         doc.body.appendChild(cont);
         mini = { win, doc };
@@ -3311,7 +3341,7 @@
 
     function miniLimpiar() {
         miniSel = null;
-        mnEl('mnFicha').innerHTML = MINI_VACIO;
+        mnEl('mnFicha').innerHTML = miniVacio();
         mnEl('mnSug').innerHTML = '';
         miniResumenBarra();
         const b = mnEl('mnBuscar');
@@ -3398,45 +3428,60 @@
                         <input id="mnImporte" type="number" min="0" step="1" inputmode="decimal" placeholder="Importe €">
                         <button class="mn-btn verde" data-acc="activar" data-principal title="Activar (Enter). Pide un segundo toque para confirmar que está cobrada">${enTicket ? 'Activar e imprimir' : 'Activar'}</button>
                     </div>
+                    <div class="mn-rapidos mn-solo-alto">
+                        ${['20', '40', '50', '100'].map(v => `<button class="mn-btn" type="button" data-acc="importe" data-v="${v}">${v}€</button>`).join('')}
+                    </div>
                     <div class="mn-fila"><input id="mnComprador" placeholder="Comprador (opcional)" autocomplete="off"></div>
                     <div class="mn-prev" id="mnPrev"></div>
                 </div>`;
         } else if (tipo === 'tarjeta') {
+            // Orden: lo que se usa (saldo y acciones) arriba; los movimientos ocupan el hueco que quede.
+            // Lo marcado mn-solo-alto solo se ve con la ventana alta (más alta que 330 px).
             const t = d.tarjeta, cad = proximaCaducidad(d.movimientos);
             const activa = d.saldo > 0.005;
             const movs = movsOrdenados(d.movimientos);
             html = `
                 <div class="mn-card tarjeta">
                     <div class="mn-f1"><span class="mn-nombre" title="${esc(t.codigo)}">🎁 •••• ${esc(String(t.codigo).slice(-4))}${t.comprador ? ' · ' + esc(t.comprador) : ''}</span><span class="mn-saldo">${euros(d.saldo)}</span></div>
+                    <div class="mn-sub mn-solo-alto">Código ${esc(codigoLegible(t.codigo))}</div>
                     <div class="mn-f2"><span class="mn-estado-tj ${activa ? 'ok' : 'off'}">${activa ? 'Activa' : 'Gastada'}</span> · ${esTicket(t) ? 'en ticket' : 'física'} · activada ${fechaCorta(t.activada)} con ${euros(t.importe_inicial)}</div>
                     ${miniUsoTarjeta(d, movs)}
                     ${cad ? `<div class="mn-cad ${diasHasta(cad.caduca) <= 30 ? 'pronto' : ''}">⏳ ${cad.restante >= d.saldo - 0.005 ? 'Caduca' : euros(cad.restante) + ' caducan'} el ${fecha(cad.caduca)}${diasHasta(cad.caduca) <= 30 ? ` (en ${Math.max(0, diasHasta(cad.caduca))} días)` : ''}</div>` : ''}
-                    <div class="mn-movs" title="Últimos movimientos">
-                        ${movs.map(m => {
-                            const mas = m.tipo === 'carga';
-                            return `<div class="mn-mov"><span>${fechaCorta(m.fecha)}</span><span class="c">${esc(m.concepto || '—')}</span><b class="${mas ? 'mas' : m.tipo === 'caducado' ? '' : 'menos'}">${mas ? '+' : '-'}${euros(m.monto)}</b></div>`;
-                        }).join('')}
-                    </div>
                     <div class="mn-fila">
                         <input id="mnImporte" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Importe €">
-                        <button class="mn-btn rojo" data-acc="canje" data-principal ${d.saldo > 0.005 ? '' : 'disabled'} title="Canjear (Enter)">Canjear</button>
+                        <button class="mn-btn rojo" data-acc="canje" data-principal ${activa ? '' : 'disabled'} title="Canjear (Enter)">Canjear</button>
                         <button class="mn-btn verde" data-acc="recarga" title="Recargar (cóbralo en caja)">Recargar</button>
                     </div>
+                    <div class="mn-rapidos mn-solo-alto">
+                        ${activa ? '<button class="mn-btn" type="button" data-acc="todo" title="Todo el saldo">Todo</button>' : ''}
+                        ${['5', '10', '20', activa ? '' : '50'].filter(Boolean).map(v => `<button class="mn-btn" type="button" data-acc="importe" data-v="${v}">${v}€</button>`).join('')}
+                    </div>
+                    <div class="mn-fila mn-solo-alto"><input id="mnConcepto" placeholder="Concepto (opcional)" autocomplete="off"></div>
                     <div class="mn-prev" id="mnPrev"></div>
+                    <div class="mn-movs-cab mn-solo-alto">Movimientos (${movs.length})</div>
+                    <div class="mn-movs" title="Movimientos">${miniListaMovs(movs, m => m.tipo === 'carga')}</div>
                 </div>`;
         } else {
             const j = d.jugador;
+            const movs = movsOrdenados(d.movimientos || []);
+            const cad = proximaCaducidad(movs);
             html = `
                 <div class="mn-card">
                     <div class="mn-f1"><span class="mn-nombre">🏆 ${esc(j.nombre)}</span><span class="mn-saldo">${euros(d.saldo)}</span></div>
                     <div class="mn-f2">Liga · ${euros(d.ganado)} ganado · ${euros(d.gastado)} gastado</div>
+                    ${cad ? `<div class="mn-cad mn-solo-alto ${diasHasta(cad.caduca) <= 30 ? 'pronto' : ''}">⏳ ${euros(cad.restante)} caducan el ${fecha(cad.caduca)}${diasHasta(cad.caduca) <= 30 ? ` (en ${Math.max(0, diasHasta(cad.caduca))} días)` : ''}</div>` : ''}
                     <div class="mn-fila">
                         <input id="mnImporte" type="number" min="0" step="0.5" inputmode="decimal" placeholder="€">
                         <button class="mn-btn verde" data-acc="premio" data-principal title="Añadir premio (Enter)">Premio</button>
                         <button class="mn-btn rojo" data-acc="canje-liga" title="Apuntar canje">Canje</button>
                     </div>
+                    <div class="mn-rapidos mn-solo-alto">
+                        ${['5', '10', '15', '20'].map(v => `<button class="mn-btn" type="button" data-acc="importe" data-v="${v}">${v}€</button>`).join('')}
+                    </div>
                     <div class="mn-fila"><input id="mnConcepto" placeholder="Concepto (opcional)" list="conceptos"></div>
                     <div class="mn-prev" id="mnPrev"></div>
+                    <div class="mn-movs-cab mn-solo-alto">Movimientos (${movs.length})</div>
+                    <div class="mn-movs mn-solo-alto" title="Movimientos">${miniListaMovs(movs, m => esIngreso(m.tipo))}</div>
                 </div>`;
         }
         mnEl('mnFicha').innerHTML = html;
@@ -3444,6 +3489,28 @@
         miniResumenBarra();
         const imp = mnEl('mnImporte');
         if (imp) imp.focus();
+    }
+
+    // Movimientos compactos de la mini (fecha · concepto · importe). esMas: qué movimientos suman saldo.
+    function miniListaMovs(movs, esMas) {
+        if (!movs.length) return '<div class="mn-mov"><span class="c">Sin movimientos</span></div>';
+        return movs.map(m => {
+            const mas = esMas(m), cad = m.tipo === 'caducado';
+            return `<div class="mn-mov"><span>${fechaCorta(m.fecha)}</span><span class="c">${esc(m.concepto || '—')}</span><b class="${mas ? 'mas' : cad ? '' : 'menos'}">${mas ? '+' : '-'}${euros(m.monto)}</b></div>`;
+        }).join('');
+    }
+
+    // Mini vacía: el botón de tarjeta en ticket y, con la ventana alta, lo usado hace poco (un toque para abrirlo)
+    function miniVacio() {
+        const rec = [
+            ...tarjetas.map(t => ({ tipo: 'tarjeta', id: t.codigo, nombre: '🎁 ••' + String(t.codigo).slice(-4) + (t.comprador ? ' · ' + t.comprador : ''), saldo: t.saldo, ultimo: t.ultimo })),
+            ...jugadores.map(j => ({ tipo: 'jugador', id: j.jugador_id, nombre: '🏆 ' + j.nombre, saldo: j.saldo, ultimo: j.ultimo }))
+        ].filter(x => x.ultimo).sort((a, b) => String(b.ultimo).localeCompare(String(a.ultimo))).slice(0, 8);
+        return MINI_VACIO + (rec.length ? `
+            <div class="mn-recientes mn-solo-alto">
+                <div class="mn-movs-cab">Usados hace poco</div>
+                ${rec.map(r => `<div class="mn-sug-item" data-${r.tipo}="${esc(r.id)}"><span>${esc(r.nombre)}</span><small>${euros(r.saldo)}</small></div>`).join('')}
+            </div>` : '');
     }
 
     // Una línea con lo que queda de lo cargado (barrita), cuántas veces se ha usado y cuándo fue la última
@@ -3473,13 +3540,14 @@
             // Activación: importes rápidos, el importe a la vista y el botón vuelve a pedir confirmación si cambia
             const v = parseFloat(mnEl('mnImporte').value) || 0;
             mnEl('mnImpVista').textContent = v > 0 ? euros(v) : '—';
-            el.innerHTML = 'Importe: ' + ['20', '40', '50', '100'].map(x => `<button class="mn-chip" type="button" data-acc="importe" data-v="${x}">${x}€</button>`).join(' · ');
+            el.innerHTML = '<span class="mn-solo-bajo">Importe: ' + ['20', '40', '50', '100'].map(x => `<button class="mn-chip" type="button" data-acc="importe" data-v="${x}">${x}€</button>`).join(' · ') + '</span>'
+                + '<span class="mn-solo-alto-i">Cóbrala en el TPV antes de activarla</span>';
             miniQuitarSeguro();
             return;
         }
         const saldo = miniSel.data.saldo;
         const importe = parseFloat(mnEl('mnImporte').value) || 0;
-        const todo = miniSel.tipo === 'tarjeta' && saldo > 0.005 ? ` · <button class="mn-chip" type="button" data-acc="todo">todo el saldo</button>` : '';
+        const todo = miniSel.tipo === 'tarjeta' && saldo > 0.005 ? `<span class="mn-solo-bajo"> · <button class="mn-chip" type="button" data-acc="todo">todo el saldo</button></span>` : '';
         if (!(importe > 0)) { el.innerHTML = `Saldo ${euros(saldo)}${todo}`; return; }
         if (miniSel.tipo === 'tarjeta' && importe > saldo + 0.005) {
             el.innerHTML = `Canjear: <span class="neg">solo tiene ${euros(saldo)}</span> · recargar → <b>${euros(saldo + importe)}</b>`;
@@ -3595,7 +3663,8 @@
         const codigo = d.tarjeta.codigo;
         btn.disabled = true;
         try {
-            const data = await api(tipo === 'canje' ? 'tarjeta_canjear' : 'tarjeta_recargar', { codigo, importe });
+            const concepto = mnEl('mnConcepto') ? mnEl('mnConcepto').value : '';
+            const data = await api(tipo === 'canje' ? 'tarjeta_canjear' : 'tarjeta_recargar', { codigo, importe, concepto });
             if (data.error === 'saldo_insuficiente') throw new Error(`Solo tiene ${euros(data.saldo)}`);
             if (data.error) throw new Error(errorDe(data));
             miniSel = { tipo: 'tarjeta', data };
@@ -3685,15 +3754,30 @@
     }
     function vigilarTamanoMini(win, flotante) {
         let espera = null;
+        const abierta = Date.now();
         win.addEventListener('resize', () => {
             clearTimeout(espera);
             espera = setTimeout(() => {
-                // El plegado (barra fina) no cuenta como tamaño elegido
-                if (!mini || mini.win !== win || miniPlegada()) return;
+                // El plegado (barra fina) no cuenta como tamaño elegido, ni el tamaño que pone Chrome al abrirla
+                if (!mini || mini.win !== win || miniPlegada() || Date.now() - abierta < 2500) return;
                 miniAltoAbierto = win.innerHeight;
                 if (flotante) setData(MINI_TAM_KEY, { w: win.innerWidth, h: win.innerHeight });
             }, 400);
         });
+        if (flotante) {
+            // Chrome a veces abre la ventana flotante con otro tamaño y solo deja cambiarlo tras un clic o una tecla:
+            // al primer toque dentro de la mini se le devuelve el tamaño guardado
+            const corregir = () => {
+                win.removeEventListener('pointerdown', corregir, true);
+                win.removeEventListener('keydown', corregir, true);
+                const t = getData(MINI_TAM_KEY, null);
+                if (!t || !mini || mini.win !== win || miniPlegada()) return;
+                const dw = t.w - win.innerWidth, dh = t.h - win.innerHeight;
+                if (Math.abs(dw) > 4 || Math.abs(dh) > 4) { try { win.resizeBy(dw, dh); } catch {} }
+            };
+            win.addEventListener('pointerdown', corregir, true);
+            win.addEventListener('keydown', corregir, true);
+        }
         if (!flotante) {
             const guardar = () => {
                 if (miniPlegada()) return;

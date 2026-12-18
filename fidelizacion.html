@@ -3707,15 +3707,30 @@
     }
     function vigilarTamanoMini(win, flotante) {
         let espera = null;
+        const abierta = Date.now();
         win.addEventListener('resize', () => {
             clearTimeout(espera);
             espera = setTimeout(() => {
-                // El plegado (barra fina) no cuenta como tamaño elegido
-                if (!mini || mini.win !== win || miniPlegada()) return;
+                // El plegado (barra fina) no cuenta como tamaño elegido, ni el tamaño que pone Chrome al abrirla
+                if (!mini || mini.win !== win || miniPlegada() || Date.now() - abierta < 2500) return;
                 miniAltoAbierto = win.innerHeight;
                 if (flotante) setData(MINI_TAM_KEY, { w: win.innerWidth, h: win.innerHeight });
             }, 400);
         });
+        if (flotante) {
+            // Chrome a veces abre la ventana flotante con otro tamaño y solo deja cambiarlo tras un clic o una tecla:
+            // al primer toque dentro de la mini se le devuelve el tamaño guardado
+            const corregir = () => {
+                win.removeEventListener('pointerdown', corregir, true);
+                win.removeEventListener('keydown', corregir, true);
+                const t = getData(MINI_TAM_KEY, null);
+                if (!t || !mini || mini.win !== win || miniPlegada()) return;
+                const dw = t.w - win.innerWidth, dh = t.h - win.innerHeight;
+                if (Math.abs(dw) > 4 || Math.abs(dh) > 4) { try { win.resizeBy(dw, dh); } catch {} }
+            };
+            win.addEventListener('pointerdown', corregir, true);
+            win.addEventListener('keydown', corregir, true);
+        }
         if (!flotante) {
             const guardar = () => {
                 if (miniPlegada()) return;
