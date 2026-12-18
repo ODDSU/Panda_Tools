@@ -864,7 +864,10 @@
             flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
             border: 1px dashed rgba(255,255,255,0.1); border-radius: 10px; color: #94a3b8; font-size: 0.75rem; text-align: center; padding: 6px;
         }
+        .mn-vacio-grande { flex-direction: column; }
         .mn-vacio-grande span { font-size: 1.2rem; }
+        .mn .mn-btn.mn-nueva-ticket { margin-top: 4px; color: #d8b4fe; border-color: rgba(192, 132, 252, 0.35); background: rgba(192, 132, 252, 0.1); }
+        .mn .mn-btn.seguro { background: #f59e0b; color: #1a1a2e; border-color: #f59e0b; }
         .mn input {
             box-sizing: border-box; min-width: 0; padding: 5px 8px; border-radius: 8px; outline: none;
             background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); color: white; color-scheme: dark;
@@ -3187,9 +3190,11 @@
     // =========================================
     // En Chrome/Edge se abre como ventana flotante (Picture-in-Picture), que se queda por encima
     // de cualquier programa. La lógica sigue viviendo en esta página: la ventanita solo pinta y recoge clics.
-    const MINI_VACIO = '<div class="mn-vacio-grande"><span>🐼</span>Escanea una tarjeta o escribe un jugador</div>';
+    const MINI_VACIO = `<div class="mn-vacio-grande"><span>🐼</span>Escanea una tarjeta o escribe un jugador
+        <button class="mn-btn mn-nueva-ticket" type="button" data-acc="nueva-ticket" title="Tarjeta regalo impresa en un ticket, sin tarjeta física">🎟️ Crear tarjeta en ticket</button></div>`;
     let mini = null;        // { win, doc }
     let miniSel = null;     // { tipo: 'tarjeta' | 'jugador', data }
+    let miniCodigoTicket = null;   // código generado en la mini para una tarjeta en ticket (aún sin activar)
 
     async function abrirModoMini() {
         if (mini && !mini.win.closed) { mini.win.focus(); return; }
@@ -3256,7 +3261,7 @@
         cont.addEventListener('click', miniClic);
         cont.addEventListener('input', e => { if (e.target.id === 'mnImporte') miniPreview(); });
         cont.addEventListener('keydown', e => {
-            if (e.key === 'Enter' && (e.target.id === 'mnImporte' || e.target.id === 'mnConcepto')) {
+            if (e.key === 'Enter' && ['mnImporte', 'mnConcepto', 'mnComprador'].includes(e.target.id)) {
                 e.preventDefault();
                 // Enter: la acción principal (canjear en tarjetas, premio en la liga)
                 const principal = mini.doc.querySelector('[data-principal]');
@@ -3383,10 +3388,18 @@
         const { tipo, data: d } = miniSel;
         let html;
         if (tipo === 'tarjeta' && !d.existe) {
+            // Tarjeta sin activar: se activa aquí mismo (con doble toque, porque antes hay que cobrarla)
+            const enTicket = d.codigo === miniCodigoTicket;
             html = `
                 <div class="mn-card tarjeta">
-                    <div class="mn-f1"><span class="mn-nombre">🎁 ${esc(codigoLegible(d.codigo))}</span><span class="mn-saldo">—</span></div>
-                    <div class="mn-f2">Sin activar: actívala desde el panel (ahí se cobra e imprime)</div>
+                    <div class="mn-f1"><span class="mn-nombre">${enTicket ? '🎟️' : '🎁'} ${esc(codigoLegible(d.codigo))}</span><span class="mn-saldo" id="mnImpVista">—</span></div>
+                    <div class="mn-f2"><span class="mn-estado-tj off">Sin activar</span> · ${enTicket ? 'en ticket: se imprime al activarla' : 'tarjeta física'}</div>
+                    <div class="mn-fila">
+                        <input id="mnImporte" type="number" min="0" step="1" inputmode="decimal" placeholder="Importe €">
+                        <button class="mn-btn verde" data-acc="activar" data-principal title="Activar (Enter). Pide un segundo toque para confirmar que está cobrada">${enTicket ? 'Activar e imprimir' : 'Activar'}</button>
+                    </div>
+                    <div class="mn-fila"><input id="mnComprador" placeholder="Comprador (opcional)" autocomplete="off"></div>
+                    <div class="mn-prev" id="mnPrev"></div>
                 </div>`;
         } else if (tipo === 'tarjeta') {
             const t = d.tarjeta, cad = proximaCaducidad(d.movimientos);
@@ -3456,6 +3469,14 @@
     function miniPreview() {
         const el = mnEl('mnPrev');
         if (!el || !miniSel) return;
+        if (miniSel.tipo === 'tarjeta' && !miniSel.data.existe) {
+            // Activación: importes rápidos, el importe a la vista y el botón vuelve a pedir confirmación si cambia
+            const v = parseFloat(mnEl('mnImporte').value) || 0;
+            mnEl('mnImpVista').textContent = v > 0 ? euros(v) : '—';
+            el.innerHTML = 'Importe: ' + ['20', '40', '50', '100'].map(x => `<button class="mn-chip" type="button" data-acc="importe" data-v="${x}">${x}€</button>`).join(' · ');
+            miniQuitarSeguro();
+            return;
+        }
         const saldo = miniSel.data.saldo;
         const importe = parseFloat(mnEl('mnImporte').value) || 0;
         const todo = miniSel.tipo === 'tarjeta' && saldo > 0.005 ? ` · <button class="mn-chip" type="button" data-acc="todo">todo el saldo</button>` : '';
@@ -3493,8 +3514,77 @@
             return;
         }
         if (acc === 'todo') { mnEl('mnImporte').value = miniSel.data.saldo.toFixed(2); miniPreview(); return; }
+        if (acc === 'nueva-ticket') return miniNuevaTicket();
+        if (acc === 'importe') { mnEl('mnImporte').value = b.dataset.v; miniPreview(); mnEl('mnImporte').focus(); return; }
+        if (acc === 'activar') return miniActivar(b);
         if (acc === 'canje' || acc === 'recarga') return miniTarjeta(acc, b);
         if (acc === 'premio' || acc === 'canje-liga') return miniLiga(acc === 'premio' ? 'premio' : 'canje', b);
+    }
+
+    // ---- Activar tarjetas desde la mini ----
+    // Código nuevo para una tarjeta impresa en ticket (88 + 10 cifras, como en el panel)
+    function miniNuevaTicket() {
+        cargarJsBarcode().catch(() => {});   // se va descargando mientras se pone el importe
+        let codigo;
+        do { codigo = generarCodigoTicket(); } while (tarjetas.some(t => t.codigo === codigo));
+        miniCodigoTicket = codigo;
+        miniSel = { tipo: 'tarjeta', data: { existe: false, codigo } };
+        mnEl('mnBuscar').value = '';
+        mnEl('mnSug').innerHTML = '';
+        miniPintar();
+        miniEstado('🎟️ Código nuevo: pon el importe y actívala', 'info');
+    }
+
+    // Sin ventanas de confirmación (quedarían detrás del TPV): el primer toque pide confirmar que está cobrada
+    function miniQuitarSeguro() {
+        const b = mini && mini.doc.querySelector('[data-acc="activar"].seguro');
+        if (!b) return;
+        b.classList.remove('seguro');
+        b.textContent = b.dataset.txt || 'Activar';
+    }
+
+    async function miniActivar(btn) {
+        const d = miniSel.data;
+        const importe = Math.round((parseFloat(mnEl('mnImporte').value) || 0) * 100) / 100;
+        if (!(importe > 0)) { miniEstado('⚠️ Pon el importe de la tarjeta', 'mal'); mnEl('mnImporte').focus(); return; }
+        if (!btn.classList.contains('seguro')) {
+            btn.dataset.txt = btn.textContent;
+            btn.classList.add('seguro');
+            btn.textContent = `¿Cobrado? Activar ${euros(importe)}`;
+            miniEstado('Cóbrala en el TPV y pulsa otra vez para activarla', 'info');
+            setTimeout(() => { if (btn.isConnected && btn.classList.contains('seguro')) miniQuitarSeguro(); }, 6000);
+            return;
+        }
+        const enTicket = d.codigo === miniCodigoTicket;
+        btn.disabled = true;
+        btn.textContent = 'Activando...';
+        try {
+            const data = await api('tarjeta_activar', {
+                codigo: d.codigo, importe, comprador: mnEl('mnComprador').value,
+                formato: enTicket ? 'ticket' : 'fisica'
+            });
+            if (data.error) throw new Error(errorDe(data));
+            if (enTicket) miniCodigoTicket = null;
+            miniSel = { tipo: 'tarjeta', data };
+            miniPintar();
+            if (enTicket) {
+                // La tarjeta ya está activada: si la impresión falla, se dice aparte y cómo reimprimirla
+                try {
+                    imprimirTicket('Tarjeta regalo', await cuerpoTarjetaTicket(data, true, disenoTicket()), mini.doc);
+                    miniEstado(`🎁 Activada con ${euros(importe)} · imprimiendo el ticket`, 'ok');
+                } catch (errImp) {
+                    miniEstado(`🎁 Activada con ${euros(importe)}, pero no se pudo imprimir: reimprímela desde el panel (Más → Imprimir tarjeta en ticket)`, 'mal');
+                }
+            } else {
+                miniEstado(`🎁 Tarjeta activada con ${euros(importe)}`, 'ok');
+                if (ticketAuto()) imprimirResguardo(data, mini.doc);
+            }
+            if (codigoDe(tarjetaActual) === d.codigo) pintarTarjeta(data);
+            cargarTarjetas();   // tarjeta nueva: la lista se pide entera
+        } catch (err) {
+            miniEstado('⚠️ ' + err.message, 'mal');
+            if (btn.isConnected) { btn.disabled = false; miniQuitarSeguro(); }
+        }
     }
 
     async function miniTarjeta(tipo, btn) {
